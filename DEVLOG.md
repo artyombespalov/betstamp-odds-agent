@@ -26,3 +26,40 @@ the *why*.
   every phase for me to review code, tests, and decisions.
 
 **Stack:** Next.js 16 · React 19 · Anthropic SDK · Zod v4 · Vitest · Tailwind v4.
+
+---
+
+## Phase 2 — Deterministic Core
+
+**Decisions:**
+- **TDD-first for the math and detectors.** Hand-computed test cases drive
+  the implementation. If the agent ever produces a wrong probability or
+  misses a seeded anomaly, the test goes red before the demo does.
+- **Median + MAD, not mean + stddev.** A single rogue line should never
+  drag the baseline enough to mask itself. MAD with the 0.6745 scaling
+  gives me a roughly normal-comparable z-score.
+- **Arbitrage detector excludes stale lines (configurable).** A 12-hour-old
+  price will trip the cross-book best-of-each-side check almost every
+  game — that's a false positive, not an opportunity. The detector accepts
+  an `excludeStaleMinutes` option that filters stale records first.
+- **Canonical side ordering** (home/away, over/under) so output is
+  deterministic regardless of input order — the LLM should never see
+  flapping book-A/book-B assignments between runs.
+- **Pair vig per sportsbook**, not by array index. Same book on both sides
+  of the same market — the alternative (zipping by position) is the kind
+  of subtle correctness bug a hiring reviewer will catch.
+
+**Workflow:**
+- Ran the `code-reviewer` subagent against the entire core before committing.
+  It caught two HIGH-severity bugs I'd written (index-based vig pairing;
+  Map-insertion-order side naming in arb detector) plus several mid-tier
+  refinements. All fixed before this commit.
+- 48 tests, 95% statement / 98% line coverage. Math and detectors hit
+  the 95% target I set in Phase 1.
+
+**Shipped:** `lib/odds-math.ts`, `lib/detectors.ts`, `lib/aggregate.ts`,
+`lib/dataset.ts`, `lib/util.ts`, full test suites against synthetic
+fixtures *and* the real seeded anomalies (PointsBet/Caesars/BetRivers
+stale; BetMGM Bucks/Nuggets ML outlier).
+
+**Verification:** `tsc --noEmit` clean, `vitest run --coverage` 48/48 green.
