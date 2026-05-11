@@ -11,6 +11,10 @@ import type { OddsDataset, OddsRecord, PricePoint } from "./types";
 
 export const dataset: OddsDataset = rawDataset as OddsDataset;
 
+/**
+ * Returns the in-memory dataset records. The JSON is parsed once at module
+ * load via `import ... with { type: "json" }`; this getter is O(1).
+ */
 export function getRecords(): OddsRecord[] {
   return dataset.odds;
 }

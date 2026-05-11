@@ -63,3 +63,45 @@ fixtures *and* the real seeded anomalies (PointsBet/Caesars/BetRivers
 stale; BetMGM Bucks/Nuggets ML outlier).
 
 **Verification:** `tsc --noEmit` clean, `vitest run --coverage` 48/48 green.
+
+---
+
+## Phase 3 — Tool Layer
+
+**Decisions:**
+- **One Zod schema per tool serves both runtime validation and the JSON
+  Schema sent to Anthropic.** Single source of truth, no drift possible
+  between what I validate and what the model sees. This matters more than
+  it looks — it's the contract the LLM reasons over on every turn.
+- **Optional inputs as `.optional()`, defaults applied in the handler.**
+  The JSON Schema needs to honestly tell the model which fields are
+  optional. If I'd left them as Zod `.default()`, the schema would have
+  marked them required and quietly trained the LLM to always send them.
+- **Discriminated `{ ok, data | error }` envelope, with an optional
+  `hint` field.** Errors include a hint that nudges the model to retry
+  correctly ("Call list_games to see valid game_ids"); empty results
+  carry hints too ("no arbs found — try lowering `min_edge_pct`"). The
+  model self-corrects from envelope shape alone, no out-of-band steering.
+- **`executeTool` as the single dispatch boundary.** The Phase 4 agent
+  loop only knows about this one function. Validation, unknown-tool
+  handling, and thrown-handler safety are all in one place.
+- **7 tools, each tightly scoped.** Small enough that the model picks
+  confidently; broad enough to cover every plausible question. I'd rather
+  have one clear `get_market_summary` than three overlapping ones.
+
+**Workflow:**
+- Ran the `code-reviewer` subagent on the tool layer. It caught the
+  defaults-as-required JSON Schema bug — a real issue that would have
+  silently misled the LLM at runtime — plus a couple of weaker tool
+  descriptions. All addressed before this commit.
+- The reviewer's flag was a hypothesis; I confirmed it by writing a
+  one-shot inspection script (since deleted) that printed the actual
+  emitted JSON Schema and the real arbs in the dataset. Found that the
+  seeded BetMGM ML outlier creates a real 8.1% arb with PointsBet — the
+  test now asserts that exact arb, so any regression in detection or
+  schema wiring fails loudly.
+
+**Shipped:** `lib/tools/{types,index,*}.ts` — 7 tool files, registry,
+envelope, Anthropic-shaped schema export. 16 new tests (63 total).
+
+**Verification:** `tsc --noEmit` clean, 63/63 tests green, 95.5% / 97.3%.
