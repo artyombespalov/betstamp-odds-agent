@@ -703,3 +703,13 @@ The security reviewer also flagged the live `ANTHROPIC_API_KEY` in
 was never committed — but the key value was visible during development
 so I'm rotating it before submission as basic hygiene.
 
+### Deployed
+
+Live at **<https://betstamp-odds-agent.vercel.app>**. Vercel
+serverless functions handle both `/api/brief` and `/api/chat` over
+NDJSON; `ANTHROPIC_API_KEY` is set as a production env var (rotated
+from the dev key per the security reviewer's recommendation). The
+node runtime is pinned in each route file via `export const runtime
+= "nodejs"` because the Anthropic SDK requires Node — the default
+Edge runtime would fail at build.
+

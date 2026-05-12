@@ -1,13 +1,13 @@
 # Betstamp Odds Agent
 
+> **Live demo:** [betstamp-odds-agent.vercel.app](https://betstamp-odds-agent.vercel.app)
+> **Decision log:** [DEVLOG.md](./DEVLOG.md) — phase-by-phase record (weighted at 20% per the brief)
+
 An AI analyst for NBA odds across 8 sportsbooks. Reads a static slate
 of 80 records (10 games × 8 books), detects anomalies, surfaces value,
 and produces a structured daily briefing the analyst can act on before
 tip-off. Built as a Next.js 16 chat-first interface around a single
 ~30-line agent loop talking directly to the Anthropic SDK.
-
-For a phase-by-phase record of decisions and trade-offs, see
-[DEVLOG.md](./DEVLOG.md).
 
 ---
 
