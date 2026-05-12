@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { anthropicToolDefinitions, executeTool, tools } from "./index";
 
 describe("tool registry", () => {
-  it("exposes the expected 7 tools", () => {
+  it("exposes the expected 8 read tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "find_arbitrage",
+        "find_outlier_lines",
         "find_outlier_prices",
         "find_stale_lines",
         "get_market_summary",
@@ -95,6 +96,21 @@ describe("executeTool — happy paths", () => {
         (f) => f.sportsbook === "PointsBet" && f.gameId === "nba_20260320_lal_bos"
       )
     ).toBe(true);
+  });
+
+  it("find_outlier_lines surfaces the Caesars POR/UTA total at 223.5 (consensus 217)", async () => {
+    const result = await executeTool("find_outlier_lines", { threshold_points: 2.0 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    const flags = result.data as { sportsbook: string; gameId: string; market: string; line: number }[];
+    const target = flags.find(
+      (f) =>
+        f.sportsbook === "Caesars" &&
+        f.gameId === "nba_20260320_por_uta" &&
+        f.market === "total"
+    );
+    expect(target).toBeDefined();
+    expect(target!.line).toBe(223.5);
   });
 
   it("find_outlier_prices surfaces the seeded BetMGM Bucks/Nuggets ML outlier", async () => {

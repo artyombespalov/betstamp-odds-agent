@@ -3,6 +3,7 @@ import {
   detectStaleLines,
   detectOutlierPrices,
   detectArbitrage,
+  detectOutlierLines,
 } from "./detectors";
 import { getRecords } from "./dataset";
 import type { OddsRecord } from "./types";
@@ -134,6 +135,91 @@ describe("detectOutlierPrices", () => {
         f.market === "moneyline"
     );
     expect(target).toBeDefined();
+  });
+});
+
+// ----------------------------------------------------------------------
+// Outlier line detector (spreads + totals)
+// ----------------------------------------------------------------------
+
+describe("detectOutlierLines", () => {
+  it("flags a total line that's far from the cross-book consensus", () => {
+    // 7 books at 220.0, one at 226.5 — line outlier even though prices are normal
+    const records = [
+      ...["A", "B", "C", "D", "E", "F", "G"].map((book) =>
+        makeRecord({
+          sportsbook: book,
+          markets: {
+            spread: { home_line: -3, home_odds: -110, away_line: 3, away_odds: -110 },
+            moneyline: { home_odds: -150, away_odds: 130 },
+            total: { line: 220, over_odds: -110, under_odds: -110 },
+          },
+        })
+      ),
+      makeRecord({
+        sportsbook: "H",
+        markets: {
+          spread: { home_line: -3, home_odds: -110, away_line: 3, away_odds: -110 },
+          moneyline: { home_odds: -150, away_odds: 130 },
+          total: { line: 226.5, over_odds: -110, under_odds: -110 },
+        },
+      }),
+    ];
+    const flags = detectOutlierLines(records, 2.0);
+    const target = flags.find((f) => f.sportsbook === "H" && f.market === "total");
+    expect(target).toBeDefined();
+    expect(target!.lineDeviation).toBeGreaterThanOrEqual(2);
+  });
+
+  it("does not flag normal line variation (e.g. 217.0 vs 217.5 vs 218.0)", () => {
+    const records = [
+      makeRecord({
+        sportsbook: "A",
+        markets: {
+          spread: { home_line: -3, home_odds: -110, away_line: 3, away_odds: -110 },
+          moneyline: { home_odds: -150, away_odds: 130 },
+          total: { line: 217, over_odds: -110, under_odds: -110 },
+        },
+      }),
+      makeRecord({
+        sportsbook: "B",
+        markets: {
+          spread: { home_line: -3, home_odds: -110, away_line: 3, away_odds: -110 },
+          moneyline: { home_odds: -150, away_odds: 130 },
+          total: { line: 217.5, over_odds: -110, under_odds: -110 },
+        },
+      }),
+      makeRecord({
+        sportsbook: "C",
+        markets: {
+          spread: { home_line: -3, home_odds: -110, away_line: 3, away_odds: -110 },
+          moneyline: { home_odds: -150, away_odds: 130 },
+          total: { line: 218, over_odds: -110, under_odds: -110 },
+        },
+      }),
+    ];
+    expect(detectOutlierLines(records, 2.0)).toEqual([]);
+  });
+
+  it("real dataset: flags Caesars POR/UTA total at 223.5 (consensus 217)", () => {
+    const flags = detectOutlierLines(getRecords(), 2.0);
+    const target = flags.find(
+      (f) =>
+        f.gameId === "nba_20260320_por_uta" &&
+        f.sportsbook === "Caesars" &&
+        f.market === "total"
+    );
+    expect(target).toBeDefined();
+    expect(target!.line).toBe(223.5);
+    expect(target!.lineDeviation).toBeGreaterThan(5);
+  });
+
+  it("ignores moneyline market (lines only apply to spread/total)", () => {
+    const records = ["A", "B", "C"].map((book) => makeRecord({ sportsbook: book }));
+    const flags = detectOutlierLines(records, 0.5);
+    // Type-level: OutlierLineFlag.market is "spread" | "total", excluded at compile time.
+    // Runtime check: every flag's market is one of the allowed two.
+    expect(flags.every((f) => f.market === "spread" || f.market === "total")).toBe(true);
   });
 });
 

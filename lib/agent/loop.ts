@@ -251,6 +251,19 @@ export async function* runAgentStream(
       return;
     }
 
+    if (finalMessage.stop_reason === "max_tokens") {
+      yield {
+        type: "error",
+        error: {
+          code: "MAX_TOKENS_TRUNCATED",
+          message:
+            `Model output was truncated at ${maxTokens} tokens — the final ` +
+            `response was incomplete. Increase maxTokens for this run.`,
+        },
+      };
+      return;
+    }
+
     yield {
       type: "done",
       result: {

@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { findArbitrageTool } from "./find-arbitrage";
+import { findOutlierLinesTool } from "./find-outlier-lines";
 import { findOutlierPricesTool } from "./find-outlier-prices";
 import { findStaleLinesTool } from "./find-stale-lines";
 import { getMarketSummaryTool } from "./get-market-summary";
@@ -29,6 +30,7 @@ export const readTools = [
   getMarketSummaryTool,
   findStaleLinesTool,
   findOutlierPricesTool,
+  findOutlierLinesTool,
   findArbitrageTool,
   rankSportsbooksByVigTool,
   getOddsForGameTool,

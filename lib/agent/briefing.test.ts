@@ -125,13 +125,16 @@ describe("runBriefing", () => {
     await expect(runBriefing({ client })).rejects.toBeInstanceOf(BriefingNotSubmittedError);
   });
 
-  it("throws BriefingNotSubmittedError if submit_briefing is called more than once", async () => {
+  it("accepts the first valid submission when the agent submits twice (lenient)", async () => {
     const client = makeMockClient([
       toolUseMessage("submit_briefing", VALID_PAYLOAD, "toolu_b1"),
       toolUseMessage("submit_briefing", VALID_PAYLOAD, "toolu_b2"),
       textMessage("done"),
     ]);
-    await expect(runBriefing({ client })).rejects.toBeInstanceOf(BriefingNotSubmittedError);
+    const result = await runBriefing({ client });
+    expect(result.payload.overview).toContain("10 NBA games");
+    // Both submissions were captured in the trace, but extractBriefing returned the first valid.
+    expect(result.toolCalls.filter((c) => c.name === "submit_briefing")).toHaveLength(2);
   });
 });
 

@@ -20,6 +20,14 @@ import { anthropicBriefingToolDefinitions, executeBriefingTool } from "../tools"
  */
 const DEFAULT_MAX_ITERATIONS = 16;
 
+/**
+ * Briefing payloads are large (overview + multiple anomalies + values +
+ * rankings + caveats — easily 4000+ tokens of JSON). The default 4096
+ * truncates the submit_briefing tool call mid-generation. Bumping to 16384
+ * gives the model headroom to finish the structured payload.
+ */
+const DEFAULT_MAX_TOKENS = 16384;
+
 export interface RunBriefingOptions {
   model?: string;
   client?: Anthropic;
@@ -44,7 +52,7 @@ export async function runBriefing(options: RunBriefingOptions = {}): Promise<Bri
     model: options.model,
     client: options.client,
     maxIterations: options.maxIterations ?? DEFAULT_MAX_ITERATIONS,
-    maxTokens: options.maxTokens,
+    maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
   });
 
   return extractBriefing(result.toolCalls, result.iterations);
@@ -78,7 +86,7 @@ export async function* runBriefingStream(
     model: options.model,
     client: options.client,
     maxIterations: options.maxIterations ?? DEFAULT_MAX_ITERATIONS,
-    maxTokens: options.maxTokens,
+    maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
   })) {
     yield event;
 
@@ -134,23 +142,24 @@ function extractBriefing(toolCalls: ToolCallTrace[], iterations: number): Briefi
       "Agent did not call submit_briefing. The briefing was not generated."
     );
   }
-  if (submissions.length > 1) {
-    throw new BriefingNotSubmittedError(
-      "duplicate",
-      `Agent called submit_briefing ${submissions.length} times; expected exactly 1.`
-    );
+
+  // Accept the FIRST valid submission. Models occasionally re-submit a refined
+  // payload despite the system-prompt instruction; rather than lose a good
+  // briefing, we use the first one that passes schema validation. If none do,
+  // surface the most recent validation error for diagnostics.
+  let lastError: string | undefined;
+  for (const sub of submissions) {
+    const parsed = BriefingPayload.safeParse(sub.input);
+    if (parsed.success) {
+      return { payload: parsed.data, toolCalls, iterations };
+    }
+    lastError = parsed.error.message;
   }
 
-  const raw = submissions[0]!.input;
-  const parsed = BriefingPayload.safeParse(raw);
-  if (!parsed.success) {
-    throw new BriefingNotSubmittedError(
-      "schema_invalid",
-      `submit_briefing payload failed schema validation: ${parsed.error.message}`
-    );
-  }
-
-  return { payload: parsed.data, toolCalls, iterations };
+  throw new BriefingNotSubmittedError(
+    "schema_invalid",
+    `All ${submissions.length} submit_briefing payload(s) failed schema validation. Last error: ${lastError}`
+  );
 }
 
 export type BriefingFailureReason = "not_submitted" | "duplicate" | "schema_invalid";

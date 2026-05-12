@@ -154,6 +154,76 @@ export function detectOutlierPrices(
 }
 
 // ----------------------------------------------------------------------
+// Outlier lines (spread / total only — moneyline has no line value)
+// ----------------------------------------------------------------------
+
+export interface OutlierLineFlag {
+  type: "outlier_line";
+  gameId: string;
+  sportsbook: string;
+  market: "spread" | "total";
+  line: number;
+  medianLine: number;
+  /** Absolute distance from per-game median line, in line units. */
+  lineDeviation: number;
+  severity: Severity;
+}
+
+/**
+ * Flag spread/total LINES (not prices) that deviate from the per-game
+ * cross-book median by more than `thresholdPoints` line units.
+ *
+ * This is a different signal from `detectOutlierPrices`: a book may charge
+ * a normal vig on a market while posting a wildly off-market LINE. Common
+ * causes are stale lines, feed errors, or aggressive line shading.
+ */
+export function detectOutlierLines(
+  records: OddsRecord[],
+  thresholdPoints = 2.0
+): OutlierLineFlag[] {
+  const flags: OutlierLineFlag[] = [];
+  const points = flattenAll(records).filter(
+    (p) => p.line !== null && p.market !== "moneyline"
+  );
+
+  // Group by (game, market). Lines for the two sides are mirrored
+  // (spread: ±X, total: same line on both sides), so we dedupe by sportsbook
+  // within each group to avoid double-counting.
+  const grouped = groupBy(points, (p) => `${p.game_id}|${p.market}` as const);
+
+  for (const [, marketPoints] of grouped) {
+    // One line per sportsbook (use the first side encountered)
+    const linesByBook = new Map<string, number>();
+    for (const p of marketPoints) {
+      if (!linesByBook.has(p.sportsbook)) linesByBook.set(p.sportsbook, p.line!);
+    }
+    const lineValues = Array.from(linesByBook.values());
+    if (lineValues.length < 3) continue;
+
+    const med = median(lineValues);
+
+    for (const [sportsbook, line] of linesByBook) {
+      const deviation = Math.abs(line - med);
+      if (deviation > thresholdPoints) {
+        const sample = marketPoints.find((p) => p.sportsbook === sportsbook)!;
+        flags.push({
+          type: "outlier_line",
+          gameId: sample.game_id,
+          sportsbook,
+          market: sample.market as "spread" | "total",
+          line,
+          medianLine: med,
+          lineDeviation: deviation,
+          severity: severityFromMagnitude(deviation, 4, 6),
+        });
+      }
+    }
+  }
+
+  return flags;
+}
+
+// ----------------------------------------------------------------------
 // Arbitrage
 // ----------------------------------------------------------------------
 
