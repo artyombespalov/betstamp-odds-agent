@@ -150,7 +150,11 @@ export const BriefingPayload = z
           "Reference rank_sportsbooks_by_vig output."
       ),
     caveats: z
-      .array(z.string().min(5).max(300))
+      // Cap at 500 chars to match the longer prose fields (detail/rationale
+      // are 600). 300 was too tight — analyst-grade caveats routinely run
+      // 300-450 chars and the model would self-correct on retry, which
+      // worked but exposed an unnecessary failed-tool-call pill in the UI.
+      .array(z.string().min(5).max(500))
       .min(0)
       .max(10)
       .describe(

@@ -21,6 +21,7 @@ import type {
   ToolUseBlock,
 } from "@anthropic-ai/sdk/resources/messages";
 import { env } from "../env";
+import { sanitizeErrorMessage } from "../api/stream";
 import {
   anthropicToolDefinitions,
   executeTool,
@@ -295,11 +296,15 @@ export async function* runAgentStream(
       },
     };
   } catch (e) {
+    // Pass through the shared sanitizer — Anthropic SDK auth errors can echo
+    // the API key or Authorization header in the message, and this generator
+    // yields directly to the client without the route's onError sanitizer
+    // running first.
     yield {
       type: "error",
       error: {
         code: "STREAM_FAILED",
-        message: e instanceof Error ? e.message : String(e),
+        message: sanitizeErrorMessage(e, "The agent stream failed."),
       },
     };
   }

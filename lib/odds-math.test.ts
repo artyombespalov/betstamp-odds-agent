@@ -167,4 +167,19 @@ describe("detectArbitragePair", () => {
       expect(arb.stakeFractionB).toBeGreaterThan(arb.stakeFractionA);
     }
   });
+
+  it("reports ROI-on-stake profit margin (matches $81.23 / $1000 = 8.12% for the DEN/MIL arb)", () => {
+    // Pinned against the live agent example in the DEVLOG: PointsBet -121 + BetMGM +165
+    // → combined implied ≈ 0.9249 → $1 stake split returns $1/0.9249 ≈ $1.0812 → 8.12% ROI
+    const sideA: PricePoint = { ...make("PointsBet", -121), side: "home" };
+    const sideB: PricePoint = { ...make("BetMGM", +165), side: "away" };
+    const arb = detectArbitragePair(sideA, sideB)!;
+    expect(arb.combinedImpliedProb).toBeCloseTo(0.9249, 3);
+    expect(arb.profitMarginPct).toBeCloseTo(8.12, 1);
+    // Sanity: stake-split-derived per-outcome payout equals 1 + profit
+    const payoutA = arb.stakeFractionA * (1 + 100 / Math.abs(sideA.odds));
+    const payoutB = arb.stakeFractionB * (1 + sideB.odds / 100);
+    expect(payoutA).toBeCloseTo(payoutB, 2);
+    expect(payoutA - 1).toBeCloseTo(arb.profitMarginPct / 100, 2);
+  });
 });

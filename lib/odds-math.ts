@@ -98,6 +98,12 @@ export function detectArbitragePair(
   const probB = americanToImpliedProb(sideB.odds);
   const combined = probA + probB;
   if (combined >= 1) return null;
+  // We report ROI on stake: stake $1 split optimally, payout is $1/combined
+  // regardless of which side wins, profit is (1/combined - 1) =
+  // (1 - combined)/combined. This matches what the agent reports as
+  // "guaranteed profit on $1,000" in chat math. Some arb calculators use
+  // the inefficiency form (1 - combined) instead; both are valid, they
+  // differ by `combined` ≈ 0.93 in the band we care about.
   return {
     combinedImpliedProb: combined,
     profitMarginPct: ((1 - combined) / combined) * 100,

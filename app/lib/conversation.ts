@@ -155,7 +155,26 @@ export function newUserTurn(content: string): UserTurn {
   return { id: newId("u"), role: "user", content };
 }
 
-/** Compact text-only history (for sending to /api/chat). */
+/**
+ * Compact text-only history for sending to /api/chat.
+ *
+ * Deliberate choice: assistant turns that consist ENTIRELY of tool calls
+ * with no prose are dropped from the rewound history. Two reasons:
+ *
+ *   1. The Anthropic chat API allows assistant turns with tool_use blocks,
+ *      but each such block needs the matching tool_result block in the
+ *      next turn — reconstructing that pair from our client-side state
+ *      would be brittle.
+ *   2. The agent loop re-runs tools fresh each turn anyway. The model
+ *      doesn't need historical tool results to answer the next question;
+ *      it needs the *prose conclusions* drawn from those results, which
+ *      ARE preserved here.
+ *
+ * Concrete consequence: in practice every assistant turn contains a text
+ * segment (the model is prompted to narrate). Tool-only turns would only
+ * happen if the prompt changed to suppress prose — at which point this
+ * function's behavior is the right one to revisit.
+ */
 export function toApiMessages(
   turns: Turn[]
 ): { role: "user" | "assistant"; content: string }[] {
