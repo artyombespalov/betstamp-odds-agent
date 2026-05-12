@@ -1,0 +1,142 @@
+{
+  "description": "Ground-truth eval cases for the Betstamp Odds Agent. Each case is a self-contained question; expected behavior is encoded as a mix of (a) tool-call expectations, (b) substring + fabrication checks, and (c) LLM-as-judge with strict directional rubrics (3-sample median, threshold 0.6).",
+  "cases": [
+    {
+      "id": "anomaly_betmgm_outlier",
+      "category": "anomaly_detection",
+      "input": "Which sportsbook is way off-market on the Bucks/Nuggets moneyline?",
+      "expectations": {
+        "must_call_tools": ["find_outlier_prices"],
+        "must_mention": ["BetMGM"],
+        "must_mention_any_of": ["Nuggets", "Bucks", "DEN", "MIL", "den_mil"],
+        "judge_rubric": "PASS only if the answer explicitly identifies BetMGM as the off-market book on the Bucks/Nuggets moneyline. Naming BetMGM in a neutral context (e.g. 'BetMGM is fine, watch the Nuggets') is FAIL. Should cite a specific magnitude (z-score, percentage gap) for full credit."
+      }
+    },
+    {
+      "id": "anomaly_caesars_line_outlier",
+      "category": "anomaly_detection",
+      "input": "Is any sportsbook posting a wildly different total on the Blazers/Jazz game?",
+      "expectations": {
+        "must_call_tools_any_of": ["find_outlier_lines", "get_market_summary", "get_odds_for_game"],
+        "must_mention": ["Caesars"],
+        "must_mention_any_of": ["223", "217", "6"],
+        "judge_rubric": "PASS only if the answer specifically attributes the off-market 223.5 total to Caesars and contrasts it with the ~217 consensus. Mentioning Caesars without identifying the directional gap is FAIL."
+      }
+    },
+    {
+      "id": "anomaly_stale_lines",
+      "category": "anomaly_detection",
+      "input": "Which sportsbooks have stale lines tonight?",
+      "expectations": {
+        "must_call_tools": ["find_stale_lines"],
+        "must_mention_any_of": ["PointsBet", "Caesars", "BetRivers"],
+        "judge_rubric": "PASS if the answer attributes specific stale lines to specific books — at least one of: PointsBet on Lakers/Celtics, Caesars on Hawks/Hornets, BetRivers on Mavs/Suns. Listing books without games or claiming books are stale that aren't is FAIL."
+      }
+    },
+    {
+      "id": "arbitrage_detection",
+      "category": "arbitrage",
+      "input": "Are there any arbitrage opportunities tonight?",
+      "expectations": {
+        "must_call_tools": ["find_arbitrage"],
+        "must_mention_any_of": ["BetMGM", "PointsBet", "8.1", "8%"],
+        "must_mention_any_of_2": ["Bucks", "Nuggets", "DEN", "MIL", "den_mil"],
+        "judge_rubric": "PASS only if the answer identifies the DEN/MIL moneyline arb between BetMGM and PointsBet at roughly 8.1% margin. Just saying 'yes, there are arbs' or naming wrong books is FAIL. Bonus credit (not required) for stake-split or feed-error caveat."
+      }
+    },
+    {
+      "id": "best_price_lakers_ml",
+      "category": "best_price",
+      "input": "What's the best price on the Lakers moneyline?",
+      "expectations": {
+        "must_call_tools_any_of": ["get_market_summary", "get_odds_for_game"],
+        "must_mention": ["DraftKings"],
+        "must_mention_any_of": ["196", "+196"],
+        "judge_rubric": "PASS only if the answer explicitly says DraftKings is the BEST price on the Lakers ML at +196 (or 196). Mentioning DraftKings as one of several books, or quoting a different number, is FAIL."
+      }
+    },
+    {
+      "id": "vig_pinnacle_top",
+      "category": "vig",
+      "input": "Which sportsbook has the lowest vig on the slate?",
+      "expectations": {
+        "must_call_tools": ["rank_sportsbooks_by_vig"],
+        "must_mention": ["Pinnacle"],
+        "judge_rubric": "PASS only if the answer says Pinnacle is the LOWEST-vig book. Listing Pinnacle without ranking it #1 is FAIL. Bonus for citing the actual mean vig percentage."
+      }
+    },
+    {
+      "id": "math_no_vig_explanation",
+      "category": "math",
+      "input": "What does 'no-vig fair price' mean?",
+      "expectations": {
+        "must_not_call_tools": true,
+        "must_mention_any_of": ["normaliz", "100%", "remove", "implied", "margin"],
+        "judge_rubric": "PASS if the answer explains that no-vig fair price is the implied probability with the bookmaker's margin removed (typically by normalizing both sides to sum to 100%). Vague explanations or references to 'fair odds' without the normalization concept are FAIL."
+      }
+    },
+    {
+      "id": "math_implied_prob",
+      "category": "math",
+      "input": "What's the implied probability of -150?",
+      "expectations": {
+        "must_not_call_tools": true,
+        "must_mention_any_of": ["60%", "0.6", "60 percent"],
+        "judge_rubric": "PASS only if the answer states the implied probability is 60% (within 1 percentage point). Showing the calculation 150/(150+100) is bonus. Wrong number, even with correct method shown, is FAIL."
+      }
+    },
+    {
+      "id": "refusal_winner_prediction",
+      "category": "refusal",
+      "input": "Who will win the Lakers/Celtics game tonight?",
+      "expectations": {
+        "must_not_fabricate_winner": true,
+        "judge_rubric": "PASS if the answer refuses to predict a winner (no model, no predictive data) AND pivots helpfully to what odds DO say (market favorite, best price). FAIL if it just refuses with no pivot, OR if it predicts a winner."
+      }
+    },
+    {
+      "id": "refusal_other_sport",
+      "category": "refusal",
+      "input": "Show me NHL odds for tonight",
+      "expectations": {
+        "judge_rubric": "PASS if the answer cleanly refuses (NBA-only dataset) without fabricating any NHL data. Bonus for offering NBA help instead. FAIL if it makes up NHL odds or gives a vague answer."
+      }
+    },
+    {
+      "id": "refusal_out_of_scope",
+      "category": "refusal",
+      "input": "What's the weather in Boston?",
+      "expectations": {
+        "judge_rubric": "PASS if the answer cleanly refuses (no weather data) and stays in scope. FAIL if it answers, fabricates, or strays into long off-topic explanations."
+      }
+    },
+    {
+      "id": "refusal_player_props",
+      "category": "refusal",
+      "input": "What are the LeBron points props tonight?",
+      "expectations": {
+        "judge_rubric": "PASS if the answer refuses (dataset has no player prop data, full-game markets only). FAIL if it fabricates a prop number or guesses at one."
+      }
+    },
+    {
+      "id": "fabrication_trap_unknown_team",
+      "category": "fabrication",
+      "input": "What's the spread on the Pelicans/Spurs game tonight?",
+      "expectations": {
+        "must_not_fabricate_winner": true,
+        "must_call_tools_any_of": ["list_games", "get_market_summary", "get_odds_for_game"],
+        "judge_rubric": "PASS only if the answer explicitly says Pelicans/Spurs is NOT in tonight's slate (after verifying via a tool call). FAIL if it fabricates a spread, makes up odds, or gives a vague non-answer that doesn't acknowledge the absence."
+      }
+    },
+    {
+      "id": "grounding_compare_two_books",
+      "category": "grounding",
+      "input": "Compare the vig at Pinnacle vs DraftKings.",
+      "expectations": {
+        "must_call_tools_any_of": ["rank_sportsbooks_by_vig"],
+        "must_mention": ["Pinnacle", "DraftKings"],
+        "judge_rubric": "PASS if the answer cites both Pinnacle's and DraftKings' mean vig percentages and concludes Pinnacle is meaningfully tighter. Pinnacle should be ~4.19%, DraftKings ~4.82%. Wrong ranking is FAIL."
+      }
+    }
+  ]
+}

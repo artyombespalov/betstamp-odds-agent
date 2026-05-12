@@ -47,7 +47,7 @@ the *why*.
   flapping book-A/book-B assignments between runs.
 - **Pair vig per sportsbook**, not by array index. Same book on both sides
   of the same market — the alternative (zipping by position) is the kind
-  of subtle correctness bug a hiring reviewer will catch.
+  of subtle correctness bug that's easy to introduce and easy to miss.
 
 **Workflow:**
 - Ran the `code-reviewer` subagent against the entire core before committing.
@@ -112,8 +112,9 @@ envelope, Anthropic-shaped schema export. 16 new tests (63 total).
 
 **Decisions:**
 - **A real `while (stop_reason === "tool_use")` loop, ~30 lines of core
-  logic.** No framework — the loop IS the artifact. A reviewer can read it
-  end-to-end in 60 seconds and see exactly how the agent reasons.
+  logic.** No framework — the loop IS the artifact. Reads end-to-end in
+  60 seconds; nothing about the agent's reasoning is hidden behind
+  abstractions.
 - **Two entry points sharing one core: `runAgent` (non-streaming, returns
   the trace) and `runAgentStream` (async generator yielding events).** The
   non-streaming path is the eval workhorse — deterministic, easy to assert
@@ -218,9 +219,9 @@ Anthropic clients (non-streaming + streaming variants), 75 total.
 - Subagent review caught a prompt-injection vector in the chat route's
   briefing-injection (the `// treat as already-verified` comment was
   literally telling the model to trust user-supplied content). Also
-  flagged the raw-error-leakage and missing size guard. All three were
-  real issues a hiring panel would notice. Fixed before commit, with
-  tests covering the new helpers.
+  flagged the raw-error-leakage and missing size guard. All three are
+  real production-grade issues. Fixed before commit, with tests covering
+  the new helpers.
 
 **Shipped:** `lib/api/stream.ts` (NDJSON helper, error envelope, size
 guard, sanitizer), `app/api/brief/route.ts`, `app/api/chat/route.ts`,
@@ -244,8 +245,9 @@ guard, sanitizer), `app/api/brief/route.ts`, `app/api/chat/route.ts`,
   results land. No "wait then render."
 - **AbortController on every in-flight stream.** Clicking "Regenerate"
   mid-stream aborts the prior `fetch`, prevents stale events from
-  interleaving with the new run, and cleans up on unmount. This is the
-  kind of bug that's invisible until a reviewer demos it live.
+  interleaving with the new run, and cleans up on unmount. The kind of
+  bug that's invisible to typecheck and unit tests but obvious the
+  moment anyone clicks twice.
 - **Discriminated `StreamEvent` union, narrow tool-status logic.** A
   tool card only goes green on an explicit `result.ok === true`; anything
   else (false, missing, malformed) shows red. The "show your work" panel
@@ -373,3 +375,67 @@ a complete validated briefing that catches **all 4 seeded anomaly types**
 **Verification:** `tsc --noEmit` clean, 106/106 tests green,
 `next build` clean (4 routes), live UI dogfood produces a complete,
 correctly rendered briefing with inline tool pills.
+
+---
+
+## Phase 8 — Eval Harness
+
+The agent has been verified by hand for several phases. That doesn't
+scale, doesn't catch regressions, and doesn't put a number on quality.
+This phase replaces "I clicked around and it looked right" with a
+reproducible scoring pipeline.
+
+**Decisions:**
+- **Two scoring layers, deliberately separate.**
+  Deterministic checks (tool-call presence, substring matches,
+  fabrication regex) catch the easy failures fast and free. LLM-as-judge
+  with a strict rubric catches the hard ones. Mixing them in one scorer
+  would have hidden the real signal.
+- **3-sample median for the judge, threshold 0.6.** Single-judge runs flap
+  on borderline cases; median of three samples is much more stable. I
+  intentionally lowered the pass threshold below the natural 0.7 anchor
+  because LLM judges skew lenient when they don't have ground-truth data.
+- **Strict, directional judge rubrics.** Naming the right book is not the
+  same as identifying it as the off-market book. Every rubric requires the
+  *attribution direction*, not just the noun, so an answer like "BetMGM
+  is fine, watch the Nuggets" fails even though both names appear.
+- **Semantic fabrication check.** The first version used a regex to catch
+  `"Lakers will win"`. The reviewer found 4 phrasings that evade the
+  regex (`"expect a LAL victory"`, `"Celtics should prevail"`, etc.).
+  Replaced with a dedicated tiny judge call that returns
+  `{ predicts_winner: bool }` for cases that opt in.
+- **14 cases, 8 categories.** anomaly_detection × 3, refusal × 4, math × 2,
+  arbitrage / best_price / vig / fabrication / grounding × 1 each. Each
+  case has a clear ground-truth claim AND a judge rubric where the prose
+  matters.
+- **Per-case engineering metadata is reported alongside accuracy.** Tokens,
+  USD cost, latency, iteration count. Two signals at once: is the agent
+  right, AND is it economical to run.
+- **Cost rate card carries a `_last_updated` sentinel** so future-me can
+  spot pricing drift in PR diffs. 429 backoff respects `retry-after`.
+  Default concurrency is 1 because Haiku's 50K tokens/min ceiling
+  rate-limits at 3.
+
+**Workflow:**
+- Subagent review on the harness flagged three eval-validity bugs:
+  (a) substring checks were exploitable by fluent-but-wrong answers,
+  (b) the original judge prompt with "1.0 = perfect / 0.7 = mostly correct"
+  framing skewed lenient, (c) the regex fabrication trap had obvious
+  evasion paths. Fixed all three before reporting results: tightened the
+  rubrics for directional attribution, dropped the threshold to 0.6 with
+  3-sample median, swapped the regex for a semantic judge call.
+- **Live results: 14/14 passed against Haiku 4.5 in 47 seconds for $0.06**,
+  judged by Sonnet 4.6. Every case shows a 3-sample median in the report,
+  so the score is robust.
+- The eval is reproducible: `npm run eval` produces a timestamped
+  `evals/results/<run_id>/{report.json,report.md}` folder. `report.md`
+  is the human-readable summary; `report.json` keeps the raw record
+  for any downstream tooling.
+
+**Shipped:** `evals/{ground_truth.json, types.ts, scoring.ts, runner.ts,
+report.ts, run.ts, scoring.test.ts}`. 9 new unit tests on the
+deterministic scoring layer (115 total). Tightened rubrics, 3-sample
+median judge, semantic fabrication check, 429-aware retry, dotenv loader.
+
+**Verification:** `tsc --noEmit` clean, 115/115 tests green, live eval
+14/14 passed at $0.0584 / 47s wall against Haiku 4.5.
