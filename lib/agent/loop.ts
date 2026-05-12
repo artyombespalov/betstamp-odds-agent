@@ -21,8 +21,14 @@ import type {
   ToolUseBlock,
 } from "@anthropic-ai/sdk/resources/messages";
 import { env } from "../env";
-import { anthropicToolDefinitions, executeTool } from "../tools";
+import {
+  anthropicToolDefinitions,
+  executeTool,
+  type AnthropicToolDefinition,
+} from "../tools";
 import type { ToolResult } from "../tools/types";
+
+type ToolExecutor = (name: string, input: unknown) => Promise<ToolResult<unknown>>;
 
 // ----------------------------------------------------------------------
 // Types
@@ -47,6 +53,19 @@ export interface RunAgentOptions {
   maxIterations?: number;
   /** Output token cap per turn. Default 4096. Briefing mode may need more. */
   maxTokens?: number;
+  /**
+   * Tool list to expose to the model. Defaults to chat-mode read tools.
+   * Briefing mode passes `anthropicBriefingToolDefinitions` to add
+   * `submit_briefing`.
+   */
+  tools?: AnthropicToolDefinition[];
+  /**
+   * Dispatch function for executing a tool call. Defaults to chat-mode
+   * `executeTool`. Briefing mode passes `executeBriefingTool` so that
+   * `submit_briefing` is reachable. Keeping this orthogonal to `tools`
+   * means dispatch surface = advertised surface, by construction.
+   */
+  executor?: ToolExecutor;
   /** Override for tests; defaults to a real Anthropic client. */
   client?: Anthropic;
 }
@@ -83,6 +102,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
 
   const messages: MessageParam[] = [...options.messages];
   const toolCalls: ToolCallTrace[] = [];
+  const executor: ToolExecutor = options.executor ?? executeTool;
   let finalMessage: Message | null = null;
 
   for (let i = 0; i < maxIterations; i++) {
@@ -90,7 +110,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       model,
       max_tokens: maxTokens,
       system: options.systemPrompt,
-      tools: anthropicToolDefinitions,
+      tools: options.tools ?? anthropicToolDefinitions,
       messages,
     });
 
@@ -115,7 +135,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     );
     const toolResults: ToolResultBlockParam[] = [];
     for (const block of toolUses) {
-      const result = await executeTool(block.name, block.input);
+      const result = await executor(block.name, block.input);
       toolCalls.push({ id: block.id, name: block.name, input: block.input, result });
       toolResults.push({
         type: "tool_result",
@@ -162,6 +182,7 @@ export async function* runAgentStream(
 
   const messages: MessageParam[] = [...options.messages];
   const toolCalls: ToolCallTrace[] = [];
+  const executor: ToolExecutor = options.executor ?? executeTool;
   let finalMessage: Message | null = null;
   let stopReason: Message["stop_reason"] = null;
   let iterationCount = 0;
@@ -175,7 +196,7 @@ export async function* runAgentStream(
         model,
         max_tokens: maxTokens,
         system: options.systemPrompt,
-        tools: anthropicToolDefinitions,
+        tools: options.tools ?? anthropicToolDefinitions,
         messages,
       });
 
@@ -201,7 +222,7 @@ export async function* runAgentStream(
       const toolResults: ToolResultBlockParam[] = [];
       for (const block of toolUses) {
         yield { type: "tool_use", id: block.id, name: block.name, input: block.input };
-        const result = await executeTool(block.name, block.input);
+        const result = await executor(block.name, block.input);
         toolCalls.push({ id: block.id, name: block.name, input: block.input, result });
         yield { type: "tool_result", id: block.id, result };
         toolResults.push({

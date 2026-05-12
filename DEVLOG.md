@@ -143,3 +143,44 @@ envelope, Anthropic-shaped schema export. 16 new tests (63 total).
 Anthropic clients (non-streaming + streaming variants), 75 total.
 
 **Verification:** `tsc --noEmit` clean, 75/75 tests green, 95.6% / 96.9%.
+
+---
+
+## Phase 5 — Briefing Generator (Structured Output via Tool)
+
+**Decisions:**
+- **Structured output via a `submit_briefing` tool, not JSON mode and not
+  free-form prose.** I give the LLM a tool whose Zod input schema IS the
+  briefing structure (overview, anomalies, top_values, sportsbook_rankings,
+  caveats). Anthropic enforces the schema at the tool layer; I Zod-validate
+  again on extraction. JSON mode is too rigid (the model can't reason
+  step-by-step in the same response); free-form prose is too brittle. This
+  is the cleanest pattern I know for grounded, parseable output.
+- **Two scoped dispatch tables.** Chat mode and briefing mode each have
+  their own `executeTool` + their own Anthropic tool list. The chat agent
+  literally cannot call `submit_briefing` — it's not in its dispatch table
+  OR its tool advertisement. By construction, not by convention.
+- **`runBriefing` enforces "exactly one submission".** Zero calls,
+  duplicate calls, and schema-invalid payloads all throw a
+  `BriefingNotSubmittedError` with a discriminated `reason` field so the
+  caller can branch (and the UI can render the right error state).
+- **Streaming counterpart yields the agent events PLUS a final `briefing`
+  event with the validated payload.** Phase 6 routes will forward agent
+  events to the client live (so the analyst sees the agent thinking and
+  calling tools), then render the structured briefing once it lands.
+
+**Workflow:**
+- Subagent review caught a real architectural smell: I'd put
+  `submit_briefing` in the global dispatch table, which meant a future
+  refactor could accidentally let the chat agent call it. Refactored into
+  two scoped executors so the dispatch surface and the advertised tool
+  surface are identical-by-construction. Same pass also caught a dead
+  accumulator I'd written in the streaming path, a description/schema
+  cardinality mismatch in the briefing schema, and a too-tight iteration
+  cap. All addressed before this commit.
+
+**Shipped:** `lib/agent/{briefing,briefing-schema}.ts`,
+`lib/tools/submit-briefing.ts`, scoped executors in `lib/tools/index.ts`,
+`executor` override in the agent loop. 7 new tests (78 total).
+
+**Verification:** `tsc --noEmit` clean, 78/78 tests green, 95% / 96%.

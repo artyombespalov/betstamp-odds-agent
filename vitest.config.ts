@@ -13,6 +13,7 @@ export default defineConfig({
         "lib/**/*.d.ts",
         "lib/env.ts",
         "lib/agent/system-prompt.ts",
+        "lib/agent/briefing-schema.ts",
       ],
       thresholds: {
         lines: 80,

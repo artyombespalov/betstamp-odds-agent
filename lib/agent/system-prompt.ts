@@ -67,6 +67,16 @@ sentence. If it requires comparing multiple books, a tight bulleted list
 is fine.
 `.trim();
 
+/**
+ * The opening user message that kicks off a briefing run. Lives here
+ * alongside the system prompt so all "what the model is told" lives in
+ * one file.
+ */
+export const BRIEFING_KICKOFF_MESSAGE =
+  "Generate today's market briefing. Use the read tools to gather " +
+  "evidence, then call submit_briefing exactly once with the structured " +
+  "payload.";
+
 export const BRIEFING_SYSTEM_PROMPT = `
 ${CORE_RULES}
 
