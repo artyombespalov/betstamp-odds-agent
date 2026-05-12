@@ -61,6 +61,7 @@ const VALID_PAYLOAD: BriefingPayloadType = {
       detail:
         "find_stale_lines flagged PointsBet on nba_20260320_lal_bos with last_updated 9 hours behind the game median.",
       severity: "high",
+      confidence: 0.95,
       affected_game_id: "nba_20260320_lal_bos",
       affected_sportsbook: "PointsBet",
     },
@@ -75,6 +76,7 @@ const VALID_PAYLOAD: BriefingPayloadType = {
       side: "home",
       sportsbook: "Pinnacle",
       odds: -211,
+      confidence: 0.8,
     },
   ],
   sportsbook_rankings: [

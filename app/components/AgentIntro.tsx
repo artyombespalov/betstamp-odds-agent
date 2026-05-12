@@ -44,6 +44,9 @@ export function AgentIntro({ onGenerate, onPickSuggestion, disabled }: Props) {
           <Capability label="Brief">
             one structured run-through of the whole slate, ready to act on before tip-off.
           </Capability>
+          <Capability label="Calibrate">
+            every flag carries a 0-100% confidence so you know which calls to trust on sight.
+          </Capability>
         </ul>
       </div>
 

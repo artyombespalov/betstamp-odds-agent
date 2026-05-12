@@ -17,7 +17,12 @@ import {
   type Turn,
 } from "./lib/conversation";
 import { ThemeToggle } from "./components/ThemeToggle";
-import { CHAT_FALLBACK_SUGGESTIONS, suggestionsFromBriefing } from "./lib/suggestions";
+import {
+  CHAT_FALLBACK_SUGGESTIONS,
+  GENERATE_BRIEFING_CHIP,
+  filterUnusedSuggestions,
+  suggestionsFromBriefing,
+} from "./lib/suggestions";
 import { readNdjsonStream } from "@/lib/api/stream-client";
 import type { BriefingPayloadType } from "@/lib/agent/briefing-schema";
 
@@ -57,11 +62,26 @@ export default function Home() {
   }, [turns]);
 
   // ---- Suggestions to surface after the latest assistant turn ----
+  // Builds a pool from the briefing context (or fallback if none),
+  // filters by significant-word overlap with what the user already asked,
+  // and ALWAYS includes "Generate today's briefing" at the top when no
+  // briefing has been generated yet — so that path stays accessible if
+  // the user skipped the intro CTA.
   const suggestions = useMemo(() => {
     if (busy) return [];
     const last = turns[turns.length - 1];
     if (!last || last.role !== "assistant" || last.status !== "done") return [];
-    return latestBriefing ? suggestionsFromBriefing(latestBriefing) : CHAT_FALLBACK_SUGGESTIONS;
+
+    const basePool = latestBriefing
+      ? suggestionsFromBriefing(latestBriefing)
+      : CHAT_FALLBACK_SUGGESTIONS;
+    const pool = latestBriefing ? basePool : [GENERATE_BRIEFING_CHIP, ...basePool];
+
+    const userMessages = turns
+      .filter((t): t is typeof turns[number] & { role: "user" } => t.role === "user")
+      .map((t) => t.content);
+
+    return filterUnusedSuggestions(pool, userMessages, 4);
   }, [turns, busy, latestBriefing]);
 
   // ---- Stream consumer (shared by briefing + chat) ----
@@ -169,6 +189,18 @@ export default function Home() {
     [turns, latestBriefing, consumeStream]
   );
 
+  // ---- Route a chip click: special generate chip vs regular chat message ----
+  const handleChipPick = useCallback(
+    (text: string) => {
+      if (text === GENERATE_BRIEFING_CHIP) {
+        generateBriefing();
+      } else {
+        sendMessage(text);
+      }
+    },
+    [generateBriefing, sendMessage]
+  );
+
   // ---- Render ----
   return (
     <main className="relative flex h-screen w-full flex-col">
@@ -203,7 +235,7 @@ export default function Home() {
             <div className="mt-6">
               <SuggestionChips
                 suggestions={suggestions}
-                onPick={sendMessage}
+                onPick={handleChipPick}
                 disabled={busy}
               />
             </div>

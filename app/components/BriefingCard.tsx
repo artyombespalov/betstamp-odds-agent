@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { BriefingPayloadType } from "@/lib/agent/briefing-schema";
+import { CONFIDENCE_BANDS, type BriefingPayloadType } from "@/lib/agent/briefing-schema";
 
 interface Props {
   briefing: BriefingPayloadType;
@@ -135,6 +135,7 @@ function AnomalyRow({
           <span className="font-mono text-[--color-ink-4]">
             {anomaly.kind.replaceAll("_", " ")}
           </span>
+          <ConfidenceBar value={anomaly.confidence} />
         </span>
         <span className="text-[14.5px] leading-snug text-[--color-ink]">
           {anomaly.headline}
@@ -160,12 +161,48 @@ function ValueRow({
         <span className="text-[14.5px] leading-snug text-[--color-ink]">
           {value.headline}
         </span>
-        <span className="font-mono text-[11.5px] tracking-tight text-[--color-ink-3]">
+        <span className="flex items-center gap-2 font-mono text-[11.5px] tracking-tight text-[--color-ink-3]">
+          <ConfidenceBar value={value.confidence} />
           {value.market} · {value.side} · {formatOdds(value.odds)} @ {value.sportsbook}
         </span>
       </div>
       <p className="text-[13px] leading-[1.6] text-[--color-ink-3]">{value.rationale}</p>
     </li>
+  );
+}
+
+/**
+ * Confidence pill — labeled, color-tinted badge showing the agent's
+ * confidence in this specific flag. The label ("conf") removes ambiguity
+ * (without it, a bare "82%" could read as "off-market by 82%" or any
+ * other random percentage). Background is tinted by band so the color
+ * carries the signal at-a-glance; text is the same band color saturated.
+ */
+function ConfidenceBar({ value }: { value: number }) {
+  const pct = Math.max(0, Math.min(1, value));
+
+  const band: "strong" | "moderate" | "weak" =
+    pct >= CONFIDENCE_BANDS.strong
+      ? "strong"
+      : pct >= CONFIDENCE_BANDS.moderate
+        ? "moderate"
+        : "weak";
+
+  const tone =
+    band === "strong"
+      ? "bg-[--color-conf-strong-bg] text-[--color-conf-strong-text] border-[--color-conf-strong-border]"
+      : band === "moderate"
+        ? "bg-[--color-conf-moderate-bg] text-[--color-conf-moderate-text] border-[--color-conf-moderate-border]"
+        : "bg-[--color-conf-weak-bg] text-[--color-conf-weak-text] border-[--color-conf-weak-border]";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-[2px] font-mono text-[11px] tabular-nums ${tone}`}
+      title={`Agent confidence: ${(pct * 100).toFixed(0)}% (${band})`}
+    >
+      <span className="text-[9.5px] uppercase tracking-[0.12em] opacity-75">conf</span>
+      <span className="font-semibold">{(pct * 100).toFixed(0)}%</span>
+    </span>
   );
 }
 

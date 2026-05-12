@@ -10,6 +10,7 @@
 import { runBriefingStream } from "@/lib/agent/briefing";
 import { errorResponse, ndjsonStreamResponse, sanitizeErrorMessage } from "@/lib/api/stream";
 import { env } from "@/lib/env";
+import { log } from "@/lib/log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +31,10 @@ export async function POST(): Promise<Response> {
   return ndjsonStreamResponse({
     events: runBriefingStream(),
     onError: (e) => {
-      console.error("[/api/brief] stream failed:", e);
+      log.error("brief_stream_failed", {
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof Error && e.stack ? { stack: e.stack.split("\n").slice(0, 3).join(" | ") } : {}),
+      });
       return {
         type: "error",
         error: {

@@ -22,6 +22,7 @@ import {
   sanitizeErrorMessage,
 } from "@/lib/api/stream";
 import { env } from "@/lib/env";
+import { log } from "@/lib/log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -89,8 +90,10 @@ export async function POST(request: Request): Promise<Response> {
   return ndjsonStreamResponse({
     events: runAgentStream({ systemPrompt, messages }),
     onError: (e) => {
-      // Log the full error server-side; ship a sanitized version to the client.
-      console.error("[/api/chat] stream failed:", e);
+      log.error("chat_stream_failed", {
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof Error && e.stack ? { stack: e.stack.split("\n").slice(0, 3).join(" | ") } : {}),
+      });
       return {
         type: "error",
         error: {

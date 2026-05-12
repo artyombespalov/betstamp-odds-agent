@@ -31,17 +31,18 @@ interface RunCaseOptions {
 export async function runCase(opts: RunCaseOptions): Promise<CaseResult> {
   const startedAt = Date.now();
 
-  const result = await withRateLimitRetry(() =>
-    runAgent({
-      systemPrompt: CHAT_SYSTEM_PROMPT,
-      messages: [{ role: "user", content: opts.case.input }],
-      model: opts.agentModel,
-      client: opts.client,
-      // Caps tuned for chat mode; briefing mode uses its own bigger caps.
-      maxIterations: 8,
-      maxTokens: 4096,
-    })
-  );
+  // No outer retry here — `runAgent` already retries 429s internally
+  // (see lib/agent/retry.ts). Wrapping again would compound: 5 outer × 3
+  // inner = 15 retry attempts on a single rate-limit window.
+  const result = await runAgent({
+    systemPrompt: CHAT_SYSTEM_PROMPT,
+    messages: [{ role: "user", content: opts.case.input }],
+    model: opts.agentModel,
+    client: opts.client,
+    // Caps tuned for chat mode; briefing mode uses its own bigger caps.
+    maxIterations: 8,
+    maxTokens: 4096,
+  });
 
   const latencyMs = Date.now() - startedAt;
   const toolCalls = result.toolCalls.map((c) => ({
@@ -156,34 +157,4 @@ export function buildReport(args: {
 
 export function makeAnthropicClient(): Anthropic {
   return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-}
-
-/**
- * Retry wrapper for Anthropic 429 rate-limit errors.
- *
- * The SDK throws an `Anthropic.RateLimitError` (status 429) when the
- * org's per-minute token budget is exhausted; the response includes a
- * `retry-after` header. We honour that header (capped at 60s), with
- * jittered exponential fallback if the header is missing. Up to 5 retries.
- */
-async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
-  const MAX_ATTEMPTS = 5;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    try {
-      return await fn();
-    } catch (e) {
-      const isRateLimit =
-        e instanceof Anthropic.APIError && e.status === 429;
-      if (!isRateLimit || attempt === MAX_ATTEMPTS - 1) throw e;
-      const headersObj = (e as { headers?: Record<string, string> }).headers ?? {};
-      const retryAfterHeader = headersObj["retry-after"];
-      const headerSeconds = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : NaN;
-      const waitMs = Number.isFinite(headerSeconds)
-        ? Math.min(headerSeconds * 1000, 60_000)
-        : Math.min(2 ** attempt * 1000 + Math.random() * 500, 60_000);
-      await new Promise((r) => setTimeout(r, waitMs));
-    }
-  }
-  // Unreachable — the loop either returns or throws on the last attempt.
-  throw new Error("withRateLimitRetry: exhausted attempts without throwing");
 }

@@ -439,3 +439,96 @@ median judge, semantic fabrication check, 429-aware retry, dotenv loader.
 
 **Verification:** `tsc --noEmit` clean, 115/115 tests green, live eval
 14/14 passed at $0.0584 / 47s wall against Haiku 4.5.
+
+---
+
+## Phase 9 — Confidence Scoring + Reliability Hardening
+
+**Decisions:**
+- **Confidence as a first-class field on every anomaly and value.** Numeric
+  `confidence: 0..1` on `AnomalyEntry` and `ValueOpportunity`, with the
+  band thresholds exported from `briefing-schema.ts` so the UI can never
+  silently drift from the prompt's calibration. Rendered as a bar +
+  percentage in `BriefingCard`.
+- **No lookup-table calibration.** First version of the prompt anchored
+  the bands on specific tool numbers ("z>=8 → 0.95+"). Subagent review
+  caught that this is self-confirming: the model just regurgitates the
+  table from the tool output. Removed all numeric anchors from the prompt;
+  bands are conceptual now ("strong / solid / marginal / speculative")
+  and the prompt explicitly tells the model to penalize a flag when its
+  signal depends on another flagged signal.
+- **Confidence is `.optional().default(0.5)`**, not required. Old briefing
+  payloads in client state survive the schema change with a neutral
+  default — no INVALID_REQUEST 400 for grounding contexts that pre-date
+  this phase.
+- **Single `withRateLimitRetry` in `lib/agent/retry.ts`**, used by both
+  the agent loop (`maxAttempts: 3`) and the eval runner (which now uses
+  the agent's internal retry — no double-wrap). Honors `retry-after`,
+  jittered exponential fallback, capped at 60s per wait. Each retry logs
+  `anthropic_rate_limited` with attempt number + wait time.
+- **Streaming retry wraps the WHOLE attempt** (creation + iteration +
+  finalMessage) and buffers text deltas. A 429 mid-stream re-runs cleanly
+  without leaking partial content from the failed attempt to the client.
+- **Structured logger (`lib/log.ts`).** One JSON object per line on stderr,
+  three levels. Replaces ad-hoc `console.error`. Used by both API routes
+  and the retry wrapper.
+
+**Workflow:**
+- Subagent review caught three real HIGH bugs:
+  (a) the calibration was a lookup table that trained the model not to
+  reason, (b) `confidence` as a required field would break old payloads
+  through the chat route, (c) the streaming retry wrapped the wrong call
+  site — it would never fire on the actual mid-stream 429. Fixed all
+  three: prompt rewritten conceptually, `.default(0.5)`, retry restructured
+  to wrap the whole stream attempt with delta buffering.
+- Live re-test confirms genuine reasoning: the BetMGM 8.1% arb went from
+  blind 0.95 to a thoughtful 0.82 because the agent now penalizes it for
+  depending on a feed error. The BetMGM Nuggets +165 value sits at 0.55 —
+  marginal, exactly where the cross-indicator penalty puts it.
+
+**Shipped:**
+- `lib/log.ts` (new), `lib/agent/retry.ts` (new),
+  `lib/agent/briefing-schema.ts` (+ confidence + CONFIDENCE_BANDS),
+  `lib/agent/system-prompt.ts` (rewritten calibration section),
+  `lib/agent/loop.ts` (uses shared retry, streaming variant restructured),
+  `app/components/BriefingCard.tsx` (ConfidenceBar component),
+  `app/api/{brief,chat}/route.ts` (structured logging),
+  `evals/runner.ts` (drops local retry copy).
+
+**Verification:** `tsc --noEmit` clean, 115/115 tests green, live e2e
+shows calibrated confidence on anomalies and top-values with the
+cross-indicator penalty visibly applied.
+
+### Live testing + tightening
+
+I drove the full agent end-to-end myself — briefing run plus a sequence
+of follow-up questions — to check both that the agent's reasoning held
+up in conversation and that the conversation itself felt right.
+
+**Verified on the agent side:** all five seeded anomalies surfaced, the
+8.1% DEN/MIL arb was correctly downgraded to ~35% confidence (the agent
+spotted the feed-error dependency, exactly what the calibration prompt
+asks for), chat math came through with real stake splits and decimal-odds
+conversion, refusals stayed honest with a pivot to what the data does
+say. The agent passes the bar in interactive use, not just in eval mode.
+
+**Tightened from observation, four small fixes:**
+
+- **No post-submit recap.** After `submit_briefing` the agent was
+  re-summarizing the briefing in plain text above where the UI already
+  rendered it — pure noise. Briefing prompt now: acknowledge and stop.
+- **Inline follow-up offers.** Analyst workflows are sequential, so most
+  turns end with a natural *"Want me to …?"* now. First draft of the
+  instruction was too conservative and the model skipped every time;
+  flipped the default to offer-unless-purely-factual.
+- **Chips dedupe semantically, not literally.** "Are there any arbs?"
+  now correctly suppresses *"Show me the arbitrage details"* — Jaccard
+  ≥ 0.5 on non-stopword tokens. Pool widened from 4 to 7+ so fresh
+  chips keep surfacing.
+- **Briefing stays one click away.** *"Generate today's briefing"* now
+  surfaces as the first chip whenever no briefing exists, so skipping
+  the intro CTA doesn't strand the user.
+
+The unit tests didn't catch any of these — they only showed up in
+conversation. Same lesson as Phase 7: live testing is the only thing
+that catches UX-shaped bugs.

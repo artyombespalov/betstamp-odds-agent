@@ -43,6 +43,19 @@
   --color-severity-low-text: #52525b;
   --color-severity-low-border: rgba(161, 161, 170, 0.6);
 
+  /* Confidence pill — fully saturated solid tints, NOT transparent.
+     10% rgba on a cream canvas is invisible; these are picked from the
+     Tailwind-100/700 ramp to read clearly on both themes. */
+  --color-conf-strong-bg: #d1fae5;
+  --color-conf-strong-text: #047857;
+  --color-conf-strong-border: #6ee7b7;
+  --color-conf-moderate-bg: #fef3c7;
+  --color-conf-moderate-text: #b45309;
+  --color-conf-moderate-border: #fcd34d;
+  --color-conf-weak-bg: #e4e4e7;
+  --color-conf-weak-text: #52525b;
+  --color-conf-weak-border: #d4d4d8;
+
   --grain-opacity: 0.018;
   --composer-shadow: 0 -2px 14px rgba(0, 0, 0, 0.05);
   --pill-shadow: 0 4px 16px rgba(5, 150, 105, 0.18);
@@ -83,6 +96,17 @@
   --color-severity-low-bg: rgba(63, 63, 70, 0.5);
   --color-severity-low-text: #a1a1aa;
   --color-severity-low-border: rgba(82, 82, 91, 0.7);
+
+  /* Confidence pill — dark-theme variants with proper visibility. */
+  --color-conf-strong-bg: rgba(16, 185, 129, 0.18);
+  --color-conf-strong-text: #34d399;
+  --color-conf-strong-border: rgba(16, 185, 129, 0.5);
+  --color-conf-moderate-bg: rgba(251, 191, 36, 0.18);
+  --color-conf-moderate-text: #fbbf24;
+  --color-conf-moderate-border: rgba(251, 191, 36, 0.5);
+  --color-conf-weak-bg: rgba(82, 82, 91, 0.4);
+  --color-conf-weak-text: #a1a1aa;
+  --color-conf-weak-border: rgba(113, 113, 122, 0.5);
 
   --grain-opacity: 0.025;
   --composer-shadow: 0 -2px 24px rgba(0, 0, 0, 0.4);

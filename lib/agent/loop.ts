@@ -27,8 +27,11 @@ import {
   type AnthropicToolDefinition,
 } from "../tools";
 import type { ToolResult } from "../tools/types";
+import { withRateLimitRetry } from "./retry";
 
 type ToolExecutor = (name: string, input: unknown) => Promise<ToolResult<unknown>>;
+
+const RETRY_AGENT = { maxAttempts: 3, label: "agent_loop" } as const;
 
 // ----------------------------------------------------------------------
 // Types
@@ -106,13 +109,17 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let finalMessage: Message | null = null;
 
   for (let i = 0; i < maxIterations; i++) {
-    const response = await client.messages.create({
-      model,
-      max_tokens: maxTokens,
-      system: options.systemPrompt,
-      tools: options.tools ?? anthropicToolDefinitions,
-      messages,
-    });
+    const response = await withRateLimitRetry(
+      () =>
+        client.messages.create({
+          model,
+          max_tokens: maxTokens,
+          system: options.systemPrompt,
+          tools: options.tools ?? anthropicToolDefinitions,
+          messages,
+        }),
+      RETRY_AGENT
+    );
 
     finalMessage = response;
 
@@ -192,24 +199,37 @@ export async function* runAgentStream(
       iterationCount = i + 1;
       yield { type: "iteration", n: iterationCount };
 
-      const stream = client.messages.stream({
-        model,
-        max_tokens: maxTokens,
-        system: options.systemPrompt,
-        tools: options.tools ?? anthropicToolDefinitions,
-        messages,
-      });
-
-      for await (const event of stream) {
-        if (
-          event.type === "content_block_delta" &&
-          event.delta.type === "text_delta"
-        ) {
-          yield { type: "text_delta", delta: event.delta.text };
+      // Wrap the full stream attempt — creation + iteration + final
+      // message — inside the retry. A 429 can surface during async
+      // consumption, not just on the initial request, so we have to
+      // catch the whole thing. Text deltas are BUFFERED, then flushed
+      // only after the attempt succeeds, so a retry doesn't leak partial
+      // content from the failed attempt to the client.
+      const { response, deltas } = await withRateLimitRetry(async () => {
+        const stream = client.messages.stream({
+          model,
+          max_tokens: maxTokens,
+          system: options.systemPrompt,
+          tools: options.tools ?? anthropicToolDefinitions,
+          messages,
+        });
+        const buffered: string[] = [];
+        for await (const event of stream) {
+          if (
+            event.type === "content_block_delta" &&
+            event.delta.type === "text_delta"
+          ) {
+            buffered.push(event.delta.text);
+          }
         }
-      }
+        const final = await stream.finalMessage();
+        return { response: final, deltas: buffered };
+      }, RETRY_AGENT);
 
-      const response = await stream.finalMessage();
+      // Flush the buffered text deltas now that the attempt succeeded.
+      for (const delta of deltas) {
+        yield { type: "text_delta", delta };
+      }
       finalMessage = response;
       stopReason = response.stop_reason;
 
