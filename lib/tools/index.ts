@@ -44,11 +44,24 @@ export const toolByName: ReadonlyMap<string, ToolDefinition<any, any>> = new Map
  * JSON Schema array in the shape Anthropic's `tools` parameter expects:
  * `[{ name, description, input_schema }, ...]`.
  */
-export const anthropicToolDefinitions = tools.map((t) => ({
-  name: t.name,
-  description: t.description,
-  input_schema: z.toJSONSchema(t.inputSchema, { target: "draft-7" }) as Record<string, unknown>,
-}));
+export interface AnthropicToolDefinition {
+  name: string;
+  description: string;
+  input_schema: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
+}
+
+export const anthropicToolDefinitions: AnthropicToolDefinition[] = tools.map((t) => {
+  const schema = z.toJSONSchema(t.inputSchema, { target: "draft-7" }) as {
+    properties?: Record<string, unknown>;
+    required?: string[];
+    [k: string]: unknown;
+  };
+  return {
+    name: t.name,
+    description: t.description,
+    input_schema: { ...schema, type: "object" },
+  };
+});
 
 export async function executeTool(
   name: string,

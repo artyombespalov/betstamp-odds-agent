@@ -105,3 +105,41 @@ stale; BetMGM Bucks/Nuggets ML outlier).
 envelope, Anthropic-shaped schema export. 16 new tests (63 total).
 
 **Verification:** `tsc --noEmit` clean, 63/63 tests green, 95.5% / 97.3%.
+
+---
+
+## Phase 4 — Agent Loop
+
+**Decisions:**
+- **A real `while (stop_reason === "tool_use")` loop, ~30 lines of core
+  logic.** No framework — the loop IS the artifact. A reviewer can read it
+  end-to-end in 60 seconds and see exactly how the agent reasons.
+- **Two entry points sharing one core: `runAgent` (non-streaming, returns
+  the trace) and `runAgentStream` (async generator yielding events).** The
+  non-streaming path is the eval workhorse — deterministic, easy to assert
+  on. The streaming one drives the chat UI in Phase 6 via NDJSON over
+  `ReadableStream`. Same prompt, same tools, same ceiling — just different
+  consumption shapes.
+- **Two system prompts, one shared `CORE_RULES` block.** CHAT and BRIEFING
+  modes diverge only in task framing. CORE_RULES enforces the four rules
+  that matter most: tools-not-guesses, show your math, handle envelope
+  errors, refuse out-of-scope. Centralizing them means I tune once.
+- **Streaming explicitly does NOT throw — failures surface as `error`
+  events.** Documented in the JSDoc as a contract because the asymmetry
+  with `runAgent` is a real footgun. Phase 6's route handler will inspect
+  every event's type and forward `error` events as the final NDJSON line.
+- **Iteration cap (default 8) and per-turn token cap (default 4096) are
+  both overridable.** Briefing mode will likely raise both — it can call
+  several read tools before the final structured-output tool.
+
+**Workflow:**
+- Subagent review caught a real bug: I'd computed `iterations` in the
+  streaming path as `toolCalls.length`, which is WRONG (parallel tool
+  calls in one turn would inflate the count). Added a regression test
+  that asserts a 2-turn flow reports `iterations: 2`. Fixed alongside the
+  throw/yield asymmetry and the missing `maxTokens` knob.
+
+**Shipped:** `lib/agent/{system-prompt,loop}.ts`, 8 new tests with mocked
+Anthropic clients (non-streaming + streaming variants), 75 total.
+
+**Verification:** `tsc --noEmit` clean, 75/75 tests green, 95.6% / 96.9%.

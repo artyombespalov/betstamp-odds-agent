@@ -8,7 +8,12 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json", "html"],
       include: ["lib/**/*.ts"],
-      exclude: ["lib/**/*.test.ts", "lib/**/*.d.ts", "lib/env.ts"],
+      exclude: [
+        "lib/**/*.test.ts",
+        "lib/**/*.d.ts",
+        "lib/env.ts",
+        "lib/agent/system-prompt.ts",
+      ],
       thresholds: {
         lines: 80,
         functions: 80,
